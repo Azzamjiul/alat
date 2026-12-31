@@ -1,0 +1,94 @@
+---
+import { products } from '../../../data/products'
+
+export function getStaticPaths() {
+  return [
+    ...products,
+    { name: 'Mood', slug: 'mood', iconSrc: '/icons/mood-book.webp' },
+    { name: 'Rakit', slug: 'rakit', iconSrc: '/favicon.svg' },
+  ].map(({ name, slug, iconSrc }) => ({
+    params: { slug }, props: { name, slug, iconSrc }
+  }))
+}
+
+const { name, slug, iconSrc } = Astro.props
+const accent = ({ ujer: '#126549', mood: '#805339', rakit: '#5543aa' } as Record<string,string>)[slug] ?? '#204c91'
+---
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" href={iconSrc} />
+    <title>Status pembayaran · {name}</title>
+  </head>
+  <body style={`--accent:${accent}`}>
+    <main data-product={slug} data-name={name}>
+      <header><img src={iconSrc} alt="" width="42" height="42" />{name}<span>alat.</span></header>
+      <section aria-live="polite" aria-atomic="true">
+        <div class="seal" aria-hidden="true">···</div>
+        <h1>Status pembayaran</h1>
+        <p id="detail">Buka halaman ini dari tautan pembayaran {name} untuk memeriksa status transaksi.</p>
+      </section>
+      <button hidden>Cek lagi</button>
+      <a href={slug === 'rakit' ? '/' : `/products/${slug}/`}>{slug === 'rakit' ? 'Kembali ke ALAT' : `Kembali ke halaman ${name}`} <span aria-hidden="true">↗</span></a>
+    </main>
+    <script>
+      const main = document.querySelector('main')!
+      const { product, name } = main.dataset
+      const order = new URLSearchParams(location.hash.slice(1)).get('order')
+      const retry = document.querySelector('button')!
+      function show(mark: string, title: string, detail: string) {
+        main.querySelector('.seal')!.textContent = mark
+        main.querySelector('h1')!.textContent = title
+        main.querySelector('#detail')!.textContent = detail
+      }
+
+      let attempts = 0
+      async function check() {
+        retry.hidden = true
+        try {
+          const response = await fetch('/api/checkout/status', {
+            method: 'POST', cache: 'no-store', credentials: 'omit',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ product, order }), signal: AbortSignal.timeout(10000)
+          })
+          if (!response.ok) throw Error()
+          const { status } = await response.json()
+          if (status === 'succeeded') {
+            show('✓', 'Pembayaran berhasil', `Buka ${name} dan segarkan status paket di pengaturan akun.`)
+          } else if (status === 'failed' || status === 'expired') {
+            show('!', status === 'failed' ? 'Pembayaran gagal' : 'Waktu pembayaran habis',
+              `Jika saldo belum terpotong, mulai pembayaran baru di ${name}. Jika sudah terpotong, jangan bayar ulang. Hubungi dukungan dengan bukti transaksi.`)
+          } else if (status === 'pending') {
+            show('···', 'Menunggu konfirmasi', 'Kalau saldo sudah terpotong, jangan bayar ulang. Konfirmasi bisa memerlukan beberapa menit.')
+            if (++attempts < 8) window.setTimeout(check, 5000)
+            else retry.hidden = false
+          } else throw Error()
+        } catch {
+          show('?', 'Status belum tersedia', 'Periksa koneksi dan coba lagi dari tautan pembayaran asli. Jangan bayar ulang sebelum status terkonfirmasi.')
+          retry.hidden = false
+        }
+      }
+      retry.onclick = () => { attempts = 0; void check() }
+      if (order) {
+        show('···', 'Memeriksa pembayaran', 'Menunggu konfirmasi dari ALAT.')
+        void check()
+      }
+    </script>
+  </body>
+</html>
+<style>
+  * { box-sizing: border-box }
+  body { margin:0; min-height:100svh; display:grid; place-items:center; background:color-mix(in srgb,var(--accent) 5%,white); color:#1b2423; font:16px/1.55 system-ui,sans-serif; padding:20px }
+  main { width:min(100%,460px); padding:clamp(22px,5vw,40px); border:1px solid #0001; border-radius:24px; text-align:center; background:white; box-shadow:0 18px 60px #102b2210 }
+  header { display:flex; align-items:center; gap:12px; font-weight:650; font-size:20px; letter-spacing:-.04em }
+  header span { margin-left:auto; color:var(--accent); font-weight:800 }
+  .seal { margin:42px auto 22px; width:72px; line-height:72px; border-radius:50%; background:color-mix(in srgb,var(--accent) 9%,white); color:var(--accent); font-size:34px }
+  h1 { font-size:clamp(24px,5vw,30px); letter-spacing:-.045em; line-height:1.15; margin:0 }
+  p { margin:14px 0 32px; color:#515c59 }
+  a,button { font:inherit; font-weight:600; color:var(--accent); cursor:pointer; text-underline-offset:4px }
+  button { border:0; border-radius:14px; width:100%; margin-bottom:20px; padding:12px; background:var(--accent); color:white }
+</style>
